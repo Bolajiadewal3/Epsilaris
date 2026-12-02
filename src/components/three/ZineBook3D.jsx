@@ -26,8 +26,7 @@ export function getStepView(step, totalPages, singlePageMode) {
     };
   }
 
-  const interiorSpreads = Math.ceil((totalPages - 1) / 2);
-  const maxStep = interiorSpreads + (totalPages % 2 === 0 ? 1 : 0);
+  const maxStep = getMaxStep(totalPages, false);
   const clamped = Math.max(0, Math.min(step, maxStep));
 
   if (clamped === 0) {
@@ -41,9 +40,9 @@ export function getStepView(step, totalPages, singlePageMode) {
   const leftIdx = clamped * 2 - 1;
   const rightIdx = clamped * 2 < totalPages ? clamped * 2 : null;
 
-  if (rightIdx === null && leftIdx === totalPages - 1) {
+  if (clamped === maxStep && rightIdx === null) {
     return {
-      leftIdx,
+      leftIdx: totalPages - 1,
       rightIdx: null,
       label: `BACK COVER // P.${totalPages}`,
     };
@@ -64,8 +63,7 @@ export function getStepView(step, totalPages, singlePageMode) {
 export function getMaxStep(totalPages, singlePageMode) {
   if (totalPages <= 0) return 0;
   if (singlePageMode) return totalPages - 1;
-  const interiorSpreads = Math.ceil((totalPages - 1) / 2);
-  return interiorSpreads + (totalPages % 2 === 0 ? 1 : 0);
+  return Math.ceil((totalPages - 1) / 2);
 }
 
 /**
@@ -158,13 +156,22 @@ export default function ZineBook3D({
           : pages[fromView.rightIdx]?.texture || null;
     } else if (dir === "next") {
       frontTex =
-        fromView.rightIdx !== null ? pages[fromView.rightIdx]?.texture : null;
-      backTex = toView.leftIdx !== null ? pages[toView.leftIdx]?.texture : null;
+        fromView.rightIdx !== null && fromView.rightIdx < pages.length
+          ? pages[fromView.rightIdx]?.texture || null
+          : null;
+      backTex =
+        toView.leftIdx !== null && toView.leftIdx < pages.length
+          ? pages[toView.leftIdx]?.texture || null
+          : null;
     } else {
       frontTex =
-        toView.rightIdx !== null ? pages[toView.rightIdx]?.texture : null;
+        toView.rightIdx !== null && toView.rightIdx < pages.length
+          ? pages[toView.rightIdx]?.texture || null
+          : null;
       backTex =
-        fromView.leftIdx !== null ? pages[fromView.leftIdx]?.texture : null;
+        fromView.leftIdx !== null && fromView.leftIdx < pages.length
+          ? pages[fromView.leftIdx]?.texture || null
+          : null;
     }
 
     if (frontTex || backTex) {
@@ -185,9 +192,13 @@ export default function ZineBook3D({
   );
 
   const leftInnerTex =
-    view.leftIdx !== null ? pages[view.leftIdx]?.texture : null;
+    view.leftIdx !== null && view.leftIdx < pages.length
+      ? pages[view.leftIdx]?.texture || backCoverTex
+      : null;
   const rightInnerTex =
-    view.rightIdx !== null ? pages[view.rightIdx]?.texture : null;
+    view.rightIdx !== null && view.rightIdx < pages.length
+      ? pages[view.rightIdx]?.texture || null
+      : null;
 
   const leftInnerMat = usePaperMaterial(
     leftInnerTex,
