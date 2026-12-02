@@ -69,25 +69,40 @@ export function getMaxStep(totalPages, singlePageMode) {
 }
 
 /**
- * Single-sided paper material with low gleam so ink and photos stay rich and natural.
+ * Single-sided paper material tuned to avoid white-margin bloom and glare
+ * while keeping fine pencil/ink linework and photography legible.
  */
-function usePaperMaterial(texture, fallbackColor = "#14151a", roughness = 0.72) {
+function usePaperMaterial(
+  texture,
+  fallbackColor = "#14151a",
+  roughness = 0.92,
+  paperTint = "#bfbbae",
+) {
   const mat = useMemo(() => {
     if (!texture) {
       return new THREE.MeshStandardMaterial({
         color: fallbackColor,
-        roughness: 0.85,
+        roughness: 0.92,
         metalness: 0.0,
         side: THREE.FrontSide,
+        envMapIntensity: 0.08,
       });
     }
+
+    if (texture.colorSpace !== undefined) {
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.needsUpdate = true;
+    }
+
     return new THREE.MeshStandardMaterial({
       map: texture,
       roughness,
+      color: paperTint,
       metalness: 0.0,
       side: THREE.FrontSide,
+      envMapIntensity: 0.08,
     });
-  }, [texture, fallbackColor, roughness]);
+  }, [texture, fallbackColor, roughness, paperTint]);
 
   useEffect(() => () => mat.dispose(), [mat]);
   return mat;
@@ -97,6 +112,7 @@ export default function ZineBook3D({
   pages,
   currentStep,
   singlePageMode,
+  dimPaper = true,
   mouse,
 }) {
   const rootRef = useRef();
@@ -105,9 +121,13 @@ export default function ZineBook3D({
   const [flipAnim, setFlipAnim] = useState(null);
   const prevStepRef = useRef(currentStep);
 
-  const aspect = pages[0]?.aspectRatio || 1 / 1.414;
+  const rawAspect = pages[0]?.aspectRatio || 1 / 1.414;
+  const clampedAspect = Math.max(0.45, Math.min(1.6, rawAspect));
   const pageHeight = 2.85;
-  const pageWidth = pageHeight * aspect;
+  const pageWidth = pageHeight * clampedAspect;
+
+  const paperTint = dimPaper ? "#a8a49b" : "#d8d5ce";
+  const coverTint = dimPaper ? "#9e9a91" : "#cfc9be";
 
   const frontCoverTex = pages[0]?.texture || null;
   const backCoverTex =
@@ -169,22 +189,55 @@ export default function ZineBook3D({
   const rightInnerTex =
     view.rightIdx !== null ? pages[view.rightIdx]?.texture : null;
 
-  const leftInnerMat = usePaperMaterial(leftInnerTex, "#14151a", 0.74);
-  const rightInnerMat = usePaperMaterial(rightInnerTex, "#14151a", 0.74);
+  const leftInnerMat = usePaperMaterial(
+    leftInnerTex,
+    "#14151a",
+    0.94,
+    paperTint,
+  );
+  const rightInnerMat = usePaperMaterial(
+    rightInnerTex,
+    "#14151a",
+    0.94,
+    paperTint,
+  );
 
-  const rearLeftCoverMat = usePaperMaterial(frontCoverTex, "#18191f", 0.68);
-  const rearRightCoverMat = usePaperMaterial(backCoverTex, "#18191f", 0.68);
-  const singleBackMat = usePaperMaterial(backCoverTex, "#18191f", 0.68);
+  const rearLeftCoverMat = usePaperMaterial(
+    frontCoverTex,
+    "#18191f",
+    0.88,
+    coverTint,
+  );
+  const rearRightCoverMat = usePaperMaterial(
+    backCoverTex,
+    "#18191f",
+    0.88,
+    coverTint,
+  );
+  const singleBackMat = usePaperMaterial(
+    backCoverTex,
+    "#18191f",
+    0.88,
+    coverTint,
+  );
 
-  const flipFrontMat = usePaperMaterial(flipAnim?.frontTex, "#14151a", 0.74);
-  const flipBackMat = usePaperMaterial(flipAnim?.backTex, "#14151a", 0.74);
+  const flipFrontMat = usePaperMaterial(
+    flipAnim?.frontTex,
+    "#14151a",
+    0.94,
+    paperTint,
+  );
+  const flipBackMat = usePaperMaterial(
+    flipAnim?.backTex,
+    "#14151a",
+    0.94,
+    paperTint,
+  );
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
 
     if (rootRef.current) {
-      // Center single cover in the stage box when on step 0 in spread mode;
-      // otherwise keep centered at x = 0 inside the stage container.
       const coverOffset =
         !singlePageMode && currentStep === 0 ? -(pageWidth * 0.5 + 0.01) : 0;
 
@@ -256,7 +309,11 @@ export default function ZineBook3D({
       {showSpine && (
         <mesh position={[0, 0, -0.008]}>
           <boxGeometry args={[0.02, pageHeight * 0.996, 0.022]} />
-          <meshStandardMaterial color="#1d1e26" roughness={0.9} metalness={0} />
+          <meshStandardMaterial
+            color="#1d1e26"
+            roughness={0.95}
+            metalness={0}
+          />
         </mesh>
       )}
 

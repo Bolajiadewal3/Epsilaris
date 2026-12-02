@@ -12,6 +12,8 @@ import {
 
 import { INITIAL_ZINES } from "../data/zines";
 
+const MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MB
+
 export default function ZinesView({ mouse }) {
   const [zines, setZines] = useState(INITIAL_ZINES);
   const [activeMeta, setActiveMeta] = useState(null);
@@ -20,6 +22,9 @@ export default function ZinesView({ mouse }) {
   const [isLoadingPdf, setIsLoadingPdf] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [copiedShare, setCopiedShare] = useState(false);
+  const [dimPaper, setDimPaper] = useState(true);
 
   const [isSuperTall, setIsSuperTall] = useState(false);
   const [manualSinglePage, setManualSinglePage] = useState(null);
@@ -61,6 +66,8 @@ export default function ZinesView({ mouse }) {
   }, [maxStep, currentStep]);
 
   const handleOpenZine = async (zineSource, meta) => {
+    setUploadError("");
+    setCopiedShare(false);
     setIsLoadingPdf(true);
     setLoadProgress(0);
 
@@ -75,22 +82,45 @@ export default function ZinesView({ mouse }) {
       setPages(renderedPages);
       setCurrentStep(0);
       setActiveMeta({
+        id: meta?.id || null,
         title: meta?.title || "UNTITLED ZINE",
         year: meta?.year || "2026",
         notes: meta?.notes || "Interactive 3D proof & publication preview.",
         specs: meta?.specs || `A5 EDITION // ${renderedPages.length} PAGES`,
         totalPages: renderedPages.length,
+        isLocal: Boolean(meta?.buffer),
       });
     } catch (err) {
       console.error("PDF render error:", err);
-      alert("Unable to load PDF. Check the file and try again.");
+      setUploadError(
+        "Unable to load PDF. Check that the file is a valid, unencrypted PDF and try again.",
+      );
     } finally {
       setIsLoadingPdf(false);
     }
   };
 
   const handleFileUpload = async (file) => {
-    if (!file || file.type !== "application/pdf") return;
+    setUploadError("");
+    if (!file) return;
+
+    const isPdf =
+      file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+    if (!isPdf) {
+      setUploadError(
+        "Only PDF files (.pdf) can be uploaded to the zine viewer.",
+      );
+      return;
+    }
+
+    if (file.size > MAX_PDF_BYTES) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      setUploadError(
+        `This PDF is ${sizeMb} MB — please keep uploads at or under 15 MB.`,
+      );
+      return;
+    }
+
     const buffer = await file.arrayBuffer();
     const cleanTitle = file.name.replace(/\.pdf$/i, "").toUpperCase();
 
@@ -100,13 +130,33 @@ export default function ZinesView({ mouse }) {
       year: "LOCAL",
       pages: "PDF",
       buffer,
-      specs: "LOCAL PDF PROOF // 3D VIEWER",
+      specs: "LOCAL SESSION ONLY // NOT SAVED TO SERVER",
       notes:
-        "Uploaded directly in session for layout, cover, and turn inspection.",
+        "Uploaded directly in your browser session. Closing or refreshing the tab clears this proof.",
     };
 
     setZines((prev) => [entry, ...prev]);
     await handleOpenZine(buffer, entry);
+  };
+
+  const handleCopyShareLink = async () => {
+    if (!activeMeta) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("page", "zines");
+
+    const shareText = activeMeta.isLocal
+      ? `Previewing "${activeMeta.title}" (${activeMeta.totalPages} pp) in the 3D Zine Viewer on aremu.art — ${url.toString()}`
+      : `Reading "${activeMeta.title}" on aremu.art — ${url.toString()}`;
+
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2200);
+    } catch {
+      setUploadError(
+        "Could not copy automatically — copy the URL directly from your browser bar.",
+      );
+    }
   };
 
   const handleBackToArchive = () => {
@@ -115,6 +165,7 @@ export default function ZinesView({ mouse }) {
     setActiveMeta(null);
     setCurrentStep(0);
     setManualSinglePage(null);
+    setCopiedShare(false);
   };
 
   useEffect(() => {
@@ -136,7 +187,7 @@ export default function ZinesView({ mouse }) {
     return (
       <div className="w-full h-full flex flex-col justify-between overflow-hidden">
         {/* Top Bar */}
-        <div className="flex items-center justify-between gap-2 shrink-0 pb-1">
+        <div className="flex items-center justify-between gap-2 shrink-0 pb-1 flex-wrap">
           <button
             onClick={handleBackToArchive}
             className="text-[10px] md:text-xs tracking-[0.2em] text-yellow-400 uppercase cursor-pointer hover:underline"
@@ -144,16 +195,32 @@ export default function ZinesView({ mouse }) {
             ← BACK TO ZINES
           </button>
 
-          <button
-            onClick={() =>
-              setManualSinglePage((prev) =>
-                prev === null ? !isSuperTall : !prev,
-              )
-            }
-            className="px-2.5 py-1 bg-[#14151a] border border-white/15 hover:border-yellow-400/60 text-[9px] md:text-[10px] tracking-[0.18em] text-white/70 hover:text-yellow-400 uppercase cursor-pointer transition-colors"
-          >
-            {singlePageMode ? "MODE: SINGLE PAGE" : "MODE: SPREAD"}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setDimPaper((prev) => !prev)}
+              className="px-2.5 py-1 bg-[#14151a] border border-white/15 hover:border-yellow-400/60 text-[9px] md:text-[10px] tracking-[0.18em] text-white/75 hover:text-yellow-400 uppercase cursor-pointer transition-colors"
+            >
+              {dimPaper ? "GLARE REDUCED: ON" : "GLARE REDUCED: OFF"}
+            </button>
+
+            <button
+              onClick={handleCopyShareLink}
+              className="px-2.5 py-1 bg-[#14151a] border border-white/15 hover:border-yellow-400/60 text-[9px] md:text-[10px] tracking-[0.18em] text-white/80 hover:text-yellow-400 uppercase cursor-pointer transition-colors"
+            >
+              {copiedShare ? "✓ LINK COPIED" : "COPY SHARE LINK"}
+            </button>
+
+            <button
+              onClick={() =>
+                setManualSinglePage((prev) =>
+                  prev === null ? !isSuperTall : !prev,
+                )
+              }
+              className="px-2.5 py-1 bg-[#14151a] border border-white/15 hover:border-yellow-400/60 text-[9px] md:text-[10px] tracking-[0.18em] text-white/70 hover:text-yellow-400 uppercase cursor-pointer transition-colors"
+            >
+              {singlePageMode ? "MODE: SINGLE PAGE" : "MODE: SPREAD"}
+            </button>
+          </div>
         </div>
 
         {/* Wide Split: Far-Left Info Column + 3D Zine Slightly Right */}
@@ -174,6 +241,13 @@ export default function ZinesView({ mouse }) {
                 {activeMeta.notes}
               </p>
 
+              {activeMeta.isLocal && (
+                <p className="text-[10px] font-mono text-yellow-400/85 bg-yellow-400/5 border border-yellow-400/20 px-2.5 py-1.5 leading-relaxed">
+                  Local session proof: share links open the Zines tab; record a
+                  clip or screenshot to share this exact upload.
+                </p>
+              )}
+
               <div className="pt-2.5 border-t border-white/10 space-y-1 text-[10px] font-mono text-white/50">
                 <p>SPEC // {activeMeta.specs}</p>
                 <p>VIEW // {stepView.label}</p>
@@ -183,7 +257,15 @@ export default function ZinesView({ mouse }) {
               </div>
             </div>
 
+            
             <div className="pt-3 mt-3 border-t border-white/10 flex items-center justify-between gap-2 shrink-0">
+              <button
+                onClick={() => setCurrentStep(0)}
+                disabled={currentStep <= 0}
+                className="px-3 py-2 bg-white/5 hover:bg-white/10 disabled:opacity-25 border border-white/20 text-[10px] tracking-[0.2em] uppercase text-white/80 hover:text-yellow-400 cursor-pointer transition-colors"
+              >
+                START
+              </button>
               <button
                 onClick={() => setCurrentStep((s) => Math.max(s - 1, 0))}
                 disabled={currentStep <= 0}
@@ -212,14 +294,15 @@ export default function ZinesView({ mouse }) {
                 files="/monochrome_studio_02_1k.hdr"
                 background={false}
               />
-              <ambientLight intensity={0.85} />
-              <directionalLight position={[3, 5, 6]} intensity={1.5} />
-              <directionalLight position={[-4, -2, 4]} intensity={0.5} />
+              <ambientLight intensity={0.28} />
+              <directionalLight position={[3, 5, 6]} intensity={0.45} />
+              <directionalLight position={[-4, -2, 4]} intensity={0.08} />
 
               <ZineBook3D
                 pages={pages}
                 currentStep={currentStep}
                 singlePageMode={singlePageMode}
+                dimPaper={dimPaper}
                 mouse={mouse}
                 shiftRightOnWide={!singlePageMode}
               />
@@ -317,7 +400,7 @@ export default function ZinesView({ mouse }) {
         <input
           ref={fileInputRef}
           type="file"
-          accept="application/pdf"
+          accept="application/pdf,.pdf"
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -326,6 +409,18 @@ export default function ZinesView({ mouse }) {
           }}
         />
       </div>
+
+      {uploadError && (
+        <div className="mb-2 px-3 py-2 bg-red-500/10 border border-red-400/40 text-red-200 text-[11px] font-mono flex items-center justify-between gap-3 shrink-0">
+          <span>{uploadError}</span>
+          <button
+            onClick={() => setUploadError("")}
+            className="text-xs uppercase tracking-wider text-red-200 hover:text-white cursor-pointer"
+          >
+            DISMISS
+          </button>
+        </div>
+      )}
 
       <div className="flex flex-col md:flex-row gap-3 md:gap-6 overflow-y-auto md:overflow-x-auto md:overflow-y-hidden py-2 my-auto items-center min-h-0 flex-1 yellow-dot-scrollbar">
         <div
@@ -340,8 +435,11 @@ export default function ZinesView({ mouse }) {
           <p className="text-xs font-bold tracking-[0.2em] uppercase mb-1">
             DROP ZINE PDF
           </p>
-          <p className="text-[10px] font-mono text-white/40 leading-relaxed">
+          <p className="text-[10px] font-mono text-white/45 leading-relaxed mb-2">
             Preview spreads, cover, and page turns in 3D
+          </p>
+          <p className="text-[9px] font-mono text-white/35 leading-relaxed">
+            PDF up to 15 MB · Local browser session only (not saved on server)
           </p>
         </div>
 
