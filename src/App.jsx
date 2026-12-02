@@ -49,6 +49,7 @@ export default function App() {
 
   useSoundFX(transitionPhase);
   const mouse = useRef({ x: 0, y: 0 });
+  const hasLoadedAudioMetaRef = useRef(false);
 
   const [albumsData, setAlbumsData] = useState(INITIAL_ALBUMS_DATA);
   const [currentTrack, setCurrentTrack] = useState(null);
@@ -66,6 +67,7 @@ export default function App() {
   /** Tracks the responsive mode that determines where music controls are shown. */
   const [isMobileLandscape, setIsMobileLandscape] = useState(false);
   const [isAutoStart, setIsAutoStart] = useState(false);
+
   useEffect(() => {
     /** @returns {void} Synchronizes responsive state with the current viewport. */
     const checkMobileLandscape = () => {
@@ -84,13 +86,21 @@ export default function App() {
     };
   }, []);
 
+  // Defer ID3 cover-art fetch & audio duration scanning until after entry or when Music is opened.
   useEffect(() => {
+    const shouldLoadAudioMeta = appState === "entered" || activeTab === "music";
+    if (!shouldLoadAudioMeta || hasLoadedAudioMetaRef.current) return;
+    hasLoadedAudioMetaRef.current = true;
+
+    const controller = new AbortController();
     const updatedAlbums = JSON.parse(JSON.stringify(INITIAL_ALBUMS_DATA));
 
     updatedAlbums.forEach(async (album, albumIndex) => {
       if (album.tracks.length > 0) {
         try {
-          const response = await fetch(album.tracks[0].audioUrl);
+          const response = await fetch(album.tracks[0].audioUrl, {
+            signal: controller.signal,
+          });
           const blob = await response.blob();
 
           jsmediatags.read(blob, {
@@ -104,7 +114,12 @@ export default function App() {
                 const base64Url = `data:${picture.format};base64,${btoa(base64String)}`;
                 setAlbumsData((prev) => {
                   const next = [...prev];
-                  next[albumIndex].coverUrl = base64Url;
+                  if (next[albumIndex]) {
+                    next[albumIndex] = {
+                      ...next[albumIndex],
+                      coverUrl: base64Url,
+                    };
+                  }
                   return next;
                 });
               }
@@ -112,13 +127,18 @@ export default function App() {
             onError: (err) => console.log("ID3 tag read error:", err),
           });
         } catch (e) {
-          console.log("Could not fetch track for cover art:", e);
+          if (e?.name !== "AbortError") {
+            console.log("Could not fetch track for cover art:", e);
+          }
         }
       }
 
       album.tracks.forEach((track, trackIndex) => {
-        const audio = new Audio(track.audioUrl);
+        const audio = new Audio();
+        audio.preload = "metadata";
+        audio.src = track.audioUrl;
         audio.onloadedmetadata = () => {
+          if (!Number.isFinite(audio.duration)) return;
           const mins = Math.floor(audio.duration / 60);
           const secs = Math.floor(audio.duration % 60)
             .toString()
@@ -127,13 +147,22 @@ export default function App() {
 
           setAlbumsData((prev) => {
             const next = [...prev];
-            next[albumIndex].tracks[trackIndex].duration = formattedDuration;
+            if (next[albumIndex]?.tracks?.[trackIndex]) {
+              const nextTracks = [...next[albumIndex].tracks];
+              nextTracks[trackIndex] = {
+                ...nextTracks[trackIndex],
+                duration: formattedDuration,
+              };
+              next[albumIndex] = { ...next[albumIndex], tracks: nextTracks };
+            }
             return next;
           });
         };
       });
     });
-  }, []);
+
+    return () => controller.abort();
+  }, [appState, activeTab]);
 
   /**
    * Opens a poem after the shared transition finishes its closing phase.
@@ -251,8 +280,12 @@ export default function App() {
   }, []);
 
   const [unlockedAlbums, setUnlockedAlbums] = useState(() => {
-    const saved = localStorage.getItem("unlocked_albums");
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem("unlocked_albums");
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
   });
 
   /** Completes the welcome transition and marks the site as entered. @returns {void} */
@@ -432,8 +465,6 @@ export default function App() {
     }
   };
 
-
-
   // Accept only known section keys from query strings or hashes.
   useEffect(() => {
     /** Reads one supported deep-link target and applies it before first render settles. @returns {void} */
@@ -446,12 +477,16 @@ export default function App() {
       const unlockTarget = params.get("unlock");
       if (unlockTarget) {
         setUnlockedAlbums((prev) => {
-          const updated = prev.includes(unlockTarget) ? prev : [...prev, unlockTarget];
-      
-          localStorage.setItem("unlocked_albums", JSON.stringify(updated));
-        return updated;
-        }
-      );
+          const updated = prev.includes(unlockTarget)
+            ? prev
+            : [...prev, unlockTarget];
+          try {
+            localStorage.setItem("unlocked_albums", JSON.stringify(updated));
+          } catch {
+            // Ignore storage write errors
+          }
+          return updated;
+        });
       }
 
       const validTabs = [
@@ -491,7 +526,7 @@ export default function App() {
       (activeTab === "poetry" && poetryView === "catalog") ||
       (activeTab === "photography" && photographyView === "catalog") ||
       (activeTab === "documentation" && docsView === "catalog") ||
-      (activeTab === "zines") ||
+      activeTab === "zines" ||
       activeTab === "links" ? (
         <CornerFrame
           transitionPhase={transitionPhase}
