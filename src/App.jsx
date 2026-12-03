@@ -23,6 +23,7 @@ import PhotographyView from "./views/PhotographyView.jsx";
 import PhotographyDetailView from "./views/PhotographyDetailView.jsx";
 import LinksView from "./views/LinksView.jsx";
 import ZinesView from "./views/ZinesView.jsx";
+import PlaybookView from "./views/PlaybookView.jsx";
 
 import { useSoundFX } from "./hooks/useSoundFX";
 import CustomCursor from "./components/widgets/CustomCursor.jsx";
@@ -460,6 +461,8 @@ export default function App() {
         return "dodecahedron";
       case "links":
         return "torus";
+      case "playbook":
+        return "octahedron";
       default:
         return "torus";
     }
@@ -496,6 +499,7 @@ export default function App() {
         "poetry",
         "photography",
         "zines",
+        "playbook",
         "links",
         "documentation",
       ];
@@ -527,6 +531,7 @@ export default function App() {
       (activeTab === "photography" && photographyView === "catalog") ||
       (activeTab === "documentation" && docsView === "catalog") ||
       activeTab === "zines" ||
+      activeTab === "playbook" ||
       activeTab === "links" ? (
         <CornerFrame
           transitionPhase={transitionPhase}
@@ -550,6 +555,7 @@ export default function App() {
           )}
 
           {activeTab === "zines" && <ZinesView mouse={mouse} />}
+          {activeTab === "playbook" && <PlaybookView />}
 
           {activeTab === "music" && musicView === "catalog" && (
             <MusicCatalogView
